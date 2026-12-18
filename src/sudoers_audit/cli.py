@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,30 +10,25 @@ from typing import Any
 
 from sudoers_audit import __version__
 from sudoers_audit.analyzer import audit
-from sudoers_audit.parser import ParsedSudoers, merge, parse_text
+from sudoers_audit.gate import add_common_arguments, finish_output
+from sudoers_audit.parser import ParsedSudoers, merge, parse_sudo_list, parse_text
 
-SEVERITY_CHOICES = ("low", "medium", "high")
+PROG = "sudoers-audit"
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="sudoers-audit",
+        prog=PROG,
         description="Audit exported sudoers files for risky privilege rules.",
     )
-    parser.add_argument("files", nargs="+", help="Sudoers files to audit.")
-    parser.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
+    parser.add_argument("files", nargs="+", help="Sudoers files or sudo -l output to audit.")
     parser.add_argument(
-        "--min-severity",
-        choices=SEVERITY_CHOICES,
-        default="low",
-        help="Only report findings at or above this severity (default: low).",
+        "--input-format",
+        choices=("auto", "sudoers", "sudo-l"),
+        default="auto",
+        help="Input format (default: auto).",
     )
-    parser.add_argument(
-        "--fail-on-findings",
-        action="store_true",
-        help="Exit with status 1 when at least one finding is reported.",
-    )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    add_common_arguments(parser, __version__, PROG)
     return parser
 
 
@@ -50,13 +44,21 @@ def render_text(result: dict[str, Any]) -> str:
         return "\n".join(lines)
     lines.append(f"Findings ({len(result['findings'])}):")
     for item in result["findings"]:
-        principals = ", ".join(item["principals"])
+        principals = ", ".join(item["principals"]) or "(defaults)"
         target = f" command={item['command']}" if item["command"] else ""
         lines.append(
             f"  [{item['severity'].upper()}] {item['source']}:{item['line']} "
             f"{principals}: {item['rule']} - {item['message']}{target}"
         )
     return "\n".join(lines)
+
+
+def _looks_like_sudo_list(text: str) -> bool:
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("(") or "may run the following commands" in line:
+            return True
+    return False
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -74,16 +76,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"warning: {raw_path}: {exc}", file=sys.stderr)
             continue
         scanned += 1
-        merge(parsed, parse_text(text, source=raw_path))
+        use_sudo_list = args.input_format == "sudo-l" or (
+            args.input_format == "auto" and _looks_like_sudo_list(text)
+        )
+        if use_sudo_list:
+            merge(parsed, parse_sudo_list(text, source=raw_path))
+        else:
+            merge(parsed, parse_text(text, source=raw_path))
     result = audit(parsed, min_severity=args.min_severity)
-    result["summary"]["files_scanned"] = scanned
-    result["errors"] = errors
-    if args.json:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-    else:
-        print(render_text(result))
-    if scanned == 0 and errors:
-        return 2
-    if args.fail_on_findings and result["findings"]:
-        return 1
-    return 0
+    result["summary"]["malformed_lines"] = len(parsed.malformed_lines)
+    return finish_output(
+        result,
+        args,
+        PROG,
+        __version__,
+        render_text,
+        scanned=scanned,
+        errors=errors,
+    )

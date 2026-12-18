@@ -33,4 +33,4 @@ jobs:
       - name: Types
         run: mypy src
       - name: Tests
-        run: pytest --cov=sudoers_audit --cov-branch --cov-report=term-missing --cov-fail-under=85
+        run: pytest --cov=sudoers_audit --cov-branch --cov-report=term-missing --cov-fail-under=90

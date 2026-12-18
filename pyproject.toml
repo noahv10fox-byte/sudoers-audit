@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sudoers-audit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Offline audit of sudoers files for NOPASSWD, broad runas, wildcard commands and dangerous binaries."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -46,7 +46,7 @@ sudoers_audit = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=sudoers_audit --cov-branch --cov-report=term-missing --cov-fail-under=85"
+addopts = "--cov=sudoers_audit --cov-branch --cov-report=term-missing --cov-fail-under=90"
 pythonpath = ["src"]
 
 [tool.coverage.run]

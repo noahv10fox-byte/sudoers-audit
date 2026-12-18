@@ -105,10 +105,69 @@ def _finding(
     }
 
 
+UNSAFE_ENV_TOKENS = ("ld_preload", "ld_library_path", "pythonpath", "bash_env", "pythonstartup")
+
+
+def _expand_commands(
+    command: str,
+    aliases: dict[str, list[str]],
+    seen: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Expand command aliases recursively, guarding against cycles."""
+
+    token = command.strip().lstrip("!").strip()
+    if token in seen or token not in aliases:
+        return [command]
+    members = aliases[token]
+    if not members:
+        return [command]
+    expanded: list[str] = []
+    for member in members:
+        expanded.extend(_expand_commands(member, aliases, seen | {token}))
+    return expanded
+
+
+def _unsafe_defaults(source: str, line: int, raw: str) -> tuple[str, str] | None:
+    """Return (severity, message) when a Defaults line weakens security."""
+
+    lowered = raw.lower()
+    if "!authenticate" in lowered:
+        return "high", "Defaults disables password authentication"
+    if "!env_reset" in lowered:
+        return "medium", "Defaults disables environment reset"
+    if "!secure_path" in lowered:
+        return "medium", "Defaults disables secure_path"
+    if "env_keep" in lowered and any(token in lowered for token in UNSAFE_ENV_TOKENS):
+        return "medium", "Defaults keeps a loader or interpreter environment variable"
+    return None
+
+
+def _default_finding(
+    source: str, line: int, rule: str, severity: str, message: str
+) -> dict[str, Any]:
+    return {
+        "rule": rule,
+        "severity": severity,
+        "source": source,
+        "line": line,
+        "principals": [],
+        "hosts": [],
+        "runas_users": [],
+        "runas_groups": [],
+        "command": None,
+        "message": message,
+    }
+
+
 def audit(parsed: ParsedSudoers, min_severity: str = "low") -> dict[str, Any]:
     """Analyze parsed entries and return a JSON-ready report."""
 
     findings: list[dict[str, Any]] = []
+    for source, line, raw in parsed.defaults:
+        unsafe = _unsafe_defaults(source, line, raw)
+        if unsafe is not None:
+            severity, message = unsafe
+            findings.append(_default_finding(source, line, "unsafe_defaults", severity, message))
     for entry in parsed.entries:
         if "NOPASSWD" in entry.tags:
             findings.append(
@@ -117,6 +176,16 @@ def audit(parsed: ParsedSudoers, min_severity: str = "low") -> dict[str, Any]:
                     "nopasswd",
                     "high",
                     "passwordless sudo is configured",
+                    None,
+                )
+            )
+        if "SETENV" in entry.tags:
+            findings.append(
+                _finding(
+                    entry,
+                    "setenv_tag",
+                    "medium",
+                    "SETENV lets the caller control environment variables",
                     None,
                 )
             )
@@ -130,7 +199,10 @@ def audit(parsed: ParsedSudoers, min_severity: str = "low") -> dict[str, Any]:
                     None,
                 )
             )
-        for command in entry.commands:
+        expanded: list[str] = []
+        for raw_command in entry.commands:
+            expanded.extend(_expand_commands(raw_command, parsed.aliases))
+        for command in expanded:
             binary = _binary_name(command)
             if command.strip().upper() == "ALL" or binary == "ALL":
                 findings.append(
