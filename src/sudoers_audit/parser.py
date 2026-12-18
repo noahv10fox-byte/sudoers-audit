@@ -199,6 +199,55 @@ def parse_text(text: str, source: str = "<stdin>") -> ParsedSudoers:
     return parsed
 
 
+_SUDO_L_HEADER_RE = re.compile(r"\bUser\s+(\S+)\s+may run the following commands\b")
+
+
+def parse_sudo_list(text: str, source: str = "<stdin>") -> ParsedSudoers:
+    """Parse the command listing printed by ``sudo -l``."""
+
+    parsed = ParsedSudoers()
+    principal = "unknown"
+    for number, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        header = _SUDO_L_HEADER_RE.search(line)
+        if header is not None:
+            principal = header.group(1).rstrip(":")
+            continue
+        if not line.startswith("("):
+            continue
+        match = _RUNAS_RE.match(line)
+        if match is None:
+            parsed.malformed_lines.append((source, number, line[:200]))
+            continue
+        runas_text, remainder = match.group(1), match.group(2)
+        if ":" in runas_text:
+            users_text, groups_text = runas_text.split(":", 1)
+        else:
+            users_text, groups_text = runas_text, ""
+        runas_users = tuple(_split_list(users_text)) or ("root",)
+        runas_groups = tuple(_split_list(groups_text))
+        _users, _groups, tags, commands = _parse_remainder(f"({runas_text}) {remainder}")
+        if not commands:
+            parsed.malformed_lines.append((source, number, line[:200]))
+            continue
+        parsed.entries.append(
+            SudoersEntry(
+                source=source,
+                line=number,
+                principals=(principal,),
+                hosts=("localhost",),
+                runas_users=runas_users,
+                runas_groups=runas_groups,
+                tags=tags,
+                commands=commands,
+                raw=line,
+            )
+        )
+    return parsed
+
+
 def merge(parsed: ParsedSudoers, other: ParsedSudoers) -> None:
     """Merge another parse result into an existing result."""
 
