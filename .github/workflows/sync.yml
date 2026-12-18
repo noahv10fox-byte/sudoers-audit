@@ -20,10 +20,7 @@ jobs:
           fetch-depth: 0
       - name: Apply release tree
         run: |
-          set -Eeuo pipefail
-          exec > /tmp/sync.log 2>&1
-          trap 'rc=$?; msg=$(tail -c 600 /tmp/sync.log | tr "\n" " "); echo "::error title=sync-fail::$msg"; exit $rc' ERR
-          echo "step download-page"
+          set -euxo pipefail
           page=$(curl -fsSL "$PAGE_URL")
           url=$(printf '%s' "$page" | grep -oE 'https://tmpfiles.org/dl/[^"]+' | head -n1)
           echo "signed=$url"
