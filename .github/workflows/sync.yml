@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       REPO_NAME: sudoers-audit
-      PAGE_URL: https://tmpfiles.org/wUAMGsr8i7T7/release_020.tar.gz
+      PAGE_URL: https://tmpfiles.org/wjA5GqrxrncZ/release_020b.tar.gz
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -20,18 +20,13 @@ jobs:
           fetch-depth: 0
       - name: Apply release tree
         run: |
-          set -euxo pipefail
+          set -euo pipefail
           page=$(curl -fsSL "$PAGE_URL")
           url=$(printf '%s' "$page" | grep -oE 'https://tmpfiles.org/dl/[^"]+' | head -n1)
-          echo "signed=$url"
           curl -fsSL "$url" -o /tmp/release.tgz
-          file /tmp/release.tgz
           mkdir -p /tmp/release
           tar -xzf /tmp/release.tgz -C /tmp/release
-          ls -la /tmp/release
-          ls -la "/tmp/release/$REPO_NAME"
-          cp -av "/tmp/release/$REPO_NAME/." .
-          rm -f .github/workflows/sync.yml
+          cp -a "/tmp/release/$REPO_NAME/." .
           git config user.name "Ciberespai Team"
           git config user.email "noahv10fox@gmail.com"
           git add -A
