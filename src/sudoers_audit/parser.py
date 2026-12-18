@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 ALIAS_TYPES = ("User_Alias", "Host_Alias", "Cmnd_Alias", "Runas_Alias")
 TAG_NAMES = {
@@ -245,6 +247,103 @@ def parse_sudo_list(text: str, source: str = "<stdin>") -> ParsedSudoers:
                 raw=line,
             )
         )
+    return parsed
+
+
+def looks_like_json(text: str) -> bool:
+    """Return True for a normalized JSON sudoers export."""
+    stripped = text.strip()
+    if not stripped.startswith("{"):
+        return False
+    try:
+        payload = json.loads(stripped)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(payload, dict) and ("entries" in payload or "defaults" in payload)
+
+
+def parse_json(text: str, source: str = "<stdin>") -> ParsedSudoers:
+    """Parse a JSON export with defaults, aliases and entry objects."""
+    parsed = ParsedSudoers()
+    try:
+        payload: Any = json.loads(text)
+    except json.JSONDecodeError as exc:
+        parsed.malformed_lines.append((source, 1, f"invalid JSON: {exc.msg}"))
+        return parsed
+    if not isinstance(payload, dict):
+        parsed.malformed_lines.append((source, 1, "JSON export must be an object"))
+        return parsed
+    aliases = payload.get("aliases")
+    if isinstance(aliases, dict):
+        for keyword in ALIAS_TYPES:
+            group = aliases.get(keyword)
+            if not isinstance(group, dict):
+                continue
+            for name, members in group.items():
+                if not isinstance(name, str) or not isinstance(members, list):
+                    parsed.malformed_lines.append((source, 1, f"invalid alias {name}"))
+                    continue
+                cleaned = [str(item).strip() for item in members if str(item).strip()]
+                if not cleaned:
+                    parsed.malformed_lines.append((source, 1, f"empty alias {name}"))
+                    continue
+                parsed.aliases[name] = cleaned
+
+    def as_line(item: dict[str, Any], fallback: int) -> int:
+        value = item.get("line")
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return value
+        return fallback
+
+    def as_tuple(value: Any) -> tuple[str, ...]:
+        if not isinstance(value, list):
+            return ()
+        return tuple(str(entry).strip() for entry in value if str(entry).strip())
+
+    defaults = payload.get("defaults")
+    if isinstance(defaults, list):
+        for index, item in enumerate(defaults, start=1):
+            if isinstance(item, str) and item.strip():
+                parsed.defaults.append((source, index, item.strip()))
+            elif isinstance(item, dict) and isinstance(item.get("raw"), str):
+                parsed.defaults.append((source, as_line(item, index), item["raw"].strip()))
+            else:
+                parsed.malformed_lines.append((source, index, "invalid default entry"))
+    elif defaults is not None:
+        parsed.malformed_lines.append((source, 1, "defaults must be a list"))
+    entries = payload.get("entries")
+    if isinstance(entries, list):
+        for index, item in enumerate(entries, start=1):
+            if not isinstance(item, dict):
+                parsed.malformed_lines.append((source, index, "entry must be an object"))
+                continue
+            commands = as_tuple(item.get("commands"))
+            if not commands:
+                parsed.malformed_lines.append((source, index, "entry has no commands"))
+                continue
+            line = as_line(item, index)
+            principals = as_tuple(item.get("principals"))
+            if not principals:
+                parsed.malformed_lines.append((source, line, "entry has no principals"))
+                continue
+            hosts = as_tuple(item.get("hosts")) or ("ALL",)
+            raw_value = item.get("raw")
+            raw = raw_value if isinstance(raw_value, str) else ""
+            parsed.entries.append(
+                SudoersEntry(
+                    source=source,
+                    line=line,
+                    principals=principals,
+                    hosts=hosts,
+                    runas_users=as_tuple(item.get("runas_users")),
+                    runas_groups=as_tuple(item.get("runas_groups")),
+                    tags=tuple(tag.upper() for tag in as_tuple(item.get("tags"))),
+                    commands=commands,
+                    raw=raw,
+                )
+            )
+    elif entries is not None:
+        parsed.malformed_lines.append((source, 1, "entries must be a list"))
     return parsed
 
 

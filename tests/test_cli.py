@@ -22,7 +22,7 @@ def test_cli_json_and_severity_filter(tmp_path: Path, capsys: Any) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["summary"]["files_scanned"] == 1
     assert payload["errors"] == []
-    assert payload["summary"]["by_severity"]["high"] == 3
+    assert payload["summary"]["by_severity"]["high"] == 4
     assert payload["summary"]["by_severity"]["medium"] == 1
 
     assert main([str(policy), "--json", "--min-severity", "high"]) == 0
@@ -36,12 +36,12 @@ def test_cli_text_and_fail_on_findings(tmp_path: Path, capsys: Any) -> None:
     assert main([str(policy)]) == 0
     text = capsys.readouterr().out
     assert "Scanned 1 file(s): 3 entry(ies)" in text
-    assert "Findings (4):" in text
+    assert "Findings (5):" in text
     assert "[HIGH]" in text
     assert "nopasswd" in text
 
     assert main([str(policy), "--fail-on-findings"]) == 1
-    assert "Findings (4):" in capsys.readouterr().out
+    assert "Findings (5):" in capsys.readouterr().out
 
 
 def test_cli_clean_policy_and_missing_file(tmp_path: Path, capsys: Any) -> None:
@@ -64,8 +64,8 @@ def test_cli_version_and_bad_severity(tmp_path: Path, capsys: Any) -> None:
         main(["--version"])
     except SystemExit as exc:
         assert exc.code == 0
-    assert __version__ == "0.2.0"
-    assert "0.2.0" in capsys.readouterr().out
+    assert __version__ == "0.3.0"
+    assert "0.3.0" in capsys.readouterr().out
 
     try:
         main([str(tmp_path / "x"), "--min-severity", "urgent"])

@@ -8,6 +8,8 @@ from sudoers_audit.parser import ParsedSudoers, SudoersEntry
 
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
 DANGEROUS_BINARIES = {
+    "apt",
+    "apt-get",
     "ash",
     "awk",
     "bash",
@@ -57,7 +59,11 @@ DANGEROUS_BINARIES = {
     "python",
     "python2",
     "python3",
+    "pip",
+    "pip3",
+    "rsync",
     "ruby",
+    "run-parts",
     "scp",
     "screen",
     "sftp",
@@ -65,8 +71,11 @@ DANGEROUS_BINARIES = {
     "socat",
     "ssh",
     "strace",
+    "systemctl",
     "tar",
+    "tcpdump",
     "tee",
+    "visudo",
     "tmux",
     "unshare",
     "unzip",
@@ -75,6 +84,13 @@ DANGEROUS_BINARIES = {
     "xargs",
     "zsh",
     "zip",
+    "chpasswd",
+    "crontab",
+    "journalctl",
+    "passwd",
+    "useradd",
+    "userdel",
+    "usermod",
 }
 
 
@@ -105,7 +121,17 @@ def _finding(
     }
 
 
-UNSAFE_ENV_TOKENS = ("ld_preload", "ld_library_path", "pythonpath", "bash_env", "pythonstartup")
+UNSAFE_ENV_TOKENS = (
+    "ld_audit",
+    "ld_library_path",
+    "ld_preload",
+    "bash_env",
+    "node_options",
+    "perl5lib",
+    "pythonpath",
+    "pythonstartup",
+    "rubyopt",
+)
 
 
 def _expand_commands(
@@ -202,6 +228,20 @@ def audit(parsed: ParsedSudoers, min_severity: str = "low") -> dict[str, Any]:
         expanded: list[str] = []
         for raw_command in entry.commands:
             expanded.extend(_expand_commands(raw_command, parsed.aliases))
+        allowed_all = any(
+            command.strip().upper() == "ALL" or _binary_name(command) == "ALL"
+            for command in expanded
+        )
+        if allowed_all and "NOPASSWD" in entry.tags:
+            findings.append(
+                _finding(
+                    entry,
+                    "nopasswd_all_commands",
+                    "high",
+                    "passwordless sudo grants every command (NOPASSWD + ALL)",
+                    "ALL",
+                )
+            )
         for command in expanded:
             binary = _binary_name(command)
             if command.strip().upper() == "ALL" or binary == "ALL":
@@ -215,6 +255,16 @@ def audit(parsed: ParsedSudoers, min_severity: str = "low") -> dict[str, Any]:
                     )
                 )
                 continue
+            if binary == "sudoedit" and any(char in command for char in ("*", "?", "[")):
+                findings.append(
+                    _finding(
+                        entry,
+                        "sudoedit_wildcard",
+                        "high",
+                        "sudoedit with a wildcard can edit unintended files as root",
+                        command,
+                    )
+                )
             if binary in DANGEROUS_BINARIES:
                 findings.append(
                     _finding(

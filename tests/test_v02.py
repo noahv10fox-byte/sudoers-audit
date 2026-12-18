@@ -124,9 +124,9 @@ def test_cli_sudo_list_autodetect_and_explicit(tmp_path: Path, capsys: Any) -> N
     payload = json.loads(capsys.readouterr().out)
     assert payload["summary"]["entries"] == 2
     assert payload["summary"]["malformed_lines"] == 2
-    assert payload["summary"]["by_severity"]["high"] == 3
+    assert payload["summary"]["by_severity"]["high"] == 4
     assert main([str(listing), "--input-format", "sudo-l"]) == 0
-    assert "Findings (4):" in capsys.readouterr().out
+    assert "Findings (5):" in capsys.readouterr().out
 
 
 def test_gate_counts_and_no_findings_text() -> None:

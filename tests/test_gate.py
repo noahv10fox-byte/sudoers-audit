@@ -92,11 +92,11 @@ def test_failure_exit_thresholds() -> None:
 
 def test_to_sarif_shape_and_locations() -> None:
     result = apply_gate(sample())
-    sarif = to_sarif(result, "tool", "0.2.0")
+    sarif = to_sarif(result, "tool", "0.3.0")
     assert sarif["version"] == "2.1.0"
     run = sarif["runs"][0]
     assert run["tool"]["driver"]["name"] == "tool"
-    assert run["tool"]["driver"]["version"] == "0.2.0"
+    assert run["tool"]["driver"]["version"] == "0.3.0"
     assert sorted(rule["id"] for rule in run["tool"]["driver"]["rules"]) == [
         "alpha",
         "beta",
