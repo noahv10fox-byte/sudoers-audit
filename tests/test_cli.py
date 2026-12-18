@@ -64,8 +64,8 @@ def test_cli_version_and_bad_severity(tmp_path: Path, capsys: Any) -> None:
         main(["--version"])
     except SystemExit as exc:
         assert exc.code == 0
-    assert __version__ == "0.1.0"
-    assert "0.1.0" in capsys.readouterr().out
+    assert __version__ == "0.2.0"
+    assert "0.2.0" in capsys.readouterr().out
 
     try:
         main([str(tmp_path / "x"), "--min-severity", "urgent"])
